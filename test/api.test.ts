@@ -177,32 +177,79 @@ describe("API", () => {
 
 });
 
-describe("Referral rewards", () => {
-  const aliceCredit = () => db.users.find((u) => u.id === "u_alice")?.credit;
+async function createOrder(userId: string) {
+  const res = await post(
+    "/orders",
+    { lines: [{ productId: 1, quantity: 1 }] },
+    { "x-user-id": userId },
+  );
+  expect(res.status).toBe(201);
+  const { data } = (await res.json()) as { data: { id: number } };
+  return data.id;
+}
 
-  async function createOrder(userId: string) {
-    const res = await post(
-      "/orders",
-      { lines: [{ productId: 1, quantity: 1 }] },
-      { "x-user-id": userId },
-    );
-    expect(res.status).toBe(201);
-    const { data } = (await res.json()) as { data: { id: number } };
-    return data.id;
+async function sendPayment(
+  orderId: number,
+  paymentId: string,
+  status: "paid" | "failed" = "paid",
+) {
+  const res = await post(
+    "/webhooks/payment",
+    { orderId, paymentId, status },
+    { "x-webhook-secret": WEBHOOK_SECRET },
+  );
+  expect(res.status).toBe(200);
+}
+
+describe("Payment webhooks", () => {
+  async function paidOrder() {
+    const id = await createOrder("u_alice");
+    await sendPayment(id, "pay_1");
+    const order = db.orders.find((o) => o.id === id);
+    if (!order) throw new Error("Created order missing");
+    expect(order).toMatchObject({ status: "paid", paymentId: "pay_1" });
+    return order;
   }
 
-  async function sendPayment(
-    orderId: number,
-    paymentId: string,
-    status: "paid" | "failed" = "paid",
-  ) {
+  async function dispatchedOrder() {
+    const order = await paidOrder();
+    order.status = "dispatched";
+    order.dispatchedAt = new Date();
+    return order;
+  }
+
+  it("preserves the original payment ID on duplicate payment", async () => {
+    const order = await paidOrder();
+    await sendPayment(order.id, "pay_1");
+    expect(order.paymentId).toBe("pay_1");
+  });
+
+  it("preserves dispatched status on duplicate payment", async () => {
+    const order = await dispatchedOrder();
+    await sendPayment(order.id, "pay_1");
+    expect(order.status).toBe("dispatched");
+  });
+
+  it("preserves paid status when a failed webhook arrives after payment", async () => {
+    const order = await paidOrder();
+    await sendPayment(order.id, "pay_1", "failed");
+    expect(order.status).toBe("paid");
+  });
+
+  it("rejects a different payment ID after dispatch without changing the order", async () => {
+    const order = await dispatchedOrder();
     const res = await post(
       "/webhooks/payment",
-      { orderId, paymentId, status },
+      { orderId: order.id, paymentId: "pay_2", status: "paid" },
       { "x-webhook-secret": WEBHOOK_SECRET },
     );
-    expect(res.status).toBe(200);
-  }
+    expect(res.status).toBe(400);
+    expect(order).toMatchObject({ status: "dispatched", paymentId: "pay_1" });
+  });
+});
+
+describe("Referral rewards", () => {
+  const aliceCredit = () => db.users.find((u) => u.id === "u_alice")?.credit;
 
   it("awards £5 when the referred customer's first order is paid", async () => {
     const orderId = await createOrder("u_bob");
