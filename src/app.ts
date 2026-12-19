@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
+import Decimal from "decimal.js";
 import { DELIVERY_FEE, db } from "./db";
 import {
   computeTotals,
@@ -13,7 +14,7 @@ type Env = { Variables: { userId: string } };
 
 export const app = new Hono<Env>();
 
-/** Referrer reward: GBP 5 credit when the friend's FIRST order is paid. */
+/** Referrer reward: GBP 5 credit on the friend's first successful payment. */
 const REFERRAL_REWARD = 5;
 /** Shared secret the payment provider sends with every webhook (mock). */
 export const WEBHOOK_SECRET = "test-secret";
@@ -116,14 +117,28 @@ app.post("/webhooks/payment", async (c) => {
   if (!order) return c.json({ error: "Not found" }, 404);
 
   if (parsed.data.status === "paid") {
+    // Ignore duplicate payment events for the same order (idempotency)
+    if (order.paymentId !== null && order.paymentId === parsed.data.paymentId) {
+      return c.json({ ok: true });
+    }
+
+    if (order.status === "paid" && order.paymentId !== parsed.data.paymentId) {
+      return c.json({ error: "Order already paid with a different paymentId" }, 400);
+    }
+
+    // Check before recording this payment. Dispatched orders still count.
+    const isFirstPayment = !db.orders.some(
+      (o) => o.userId === order.userId && o.paymentId !== null,
+    );
+
     order.status = "paid";
     order.paymentId = parsed.data.paymentId;
 
     const customer = db.users.find((u) => u.id === order.userId);
-    if (customer?.referredBy) {
+    if (isFirstPayment && customer?.referredBy) {
       const referrer = db.users.find((u) => u.id === customer.referredBy);
       if (referrer) {
-        referrer.credit = (Number(referrer.credit) + REFERRAL_REWARD).toFixed(2);
+        referrer.credit = Decimal(referrer.credit).plus(REFERRAL_REWARD).toFixed(2);
       }
     }
   }
