@@ -118,12 +118,15 @@ app.post("/webhooks/payment", async (c) => {
 
   if (parsed.data.status === "paid") {
     // Ignore duplicate payment events for the same order (idempotency)
-    if (order.paymentId !== null && order.paymentId === parsed.data.paymentId) {
-      return c.json({ ok: true });
-    }
+    if (order.paymentId !== null) {
+      if (order.paymentId === parsed.data.paymentId) {
+        return c.json({ ok: true });
+      }
 
-    if (order.status === "paid" && order.paymentId !== parsed.data.paymentId) {
-      return c.json({ error: "Order already paid with a different paymentId" }, 400);
+      return c.json(
+        { error: "Order already paid with a different paymentId" },
+        400,
+      );
     }
 
     // Check before recording this payment. Dispatched orders still count.
