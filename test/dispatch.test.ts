@@ -22,5 +22,21 @@ describe("nextDispatchDate (Part 2)", () => {
   it("skips closure dates", () => {
     expect(nextDispatchDate(new Date("2026-12-22T13:00:00Z"), XMAS)).toBe("2026-12-29");
   });
-  // Add your own tests below (summer time, exactly 12:00, ...).
+
+  it.each([
+    ["just before noon GMT", "2027-01-11T11:59:59.999Z", "2027-01-11"],
+    ["exactly noon GMT", "2027-01-11T12:00:00Z", "2027-01-12"],
+    ["just before noon BST", "2026-07-06T10:59:59.999Z", "2026-07-06"],
+    ["exactly noon BST", "2026-07-06T11:00:00Z", "2026-07-07"],
+    ["midnight BST", "2026-07-05T23:00:00Z", "2026-07-06"],
+    ["Monday after clocks go forward", "2026-03-30T11:00:00Z", "2026-03-31"],
+    ["Monday after clocks go back", "2026-10-26T11:00:00Z", "2026-10-26"],
+    ["leap day", "2028-02-28T12:00:00Z", "2028-02-29"],
+  ])("handles %s", (_, approvedAt, expected) => {
+    expect(nextDispatchDate(new Date(approvedAt))).toBe(expected);
+  });
+
+  it("skips a closed morning and subsequent closures across New Year", () => {
+    expect(nextDispatchDate(new Date("2026-12-31T09:00:00Z"), XMAS)).toBe("2027-01-04");
+  });
 });
