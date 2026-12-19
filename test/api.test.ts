@@ -82,15 +82,10 @@ describe("API", () => {
       { "x-user-id": "u_bob" },
     );
     expect(res1.status).toBe(201);
-    const order1 = (await res1.json()) as { data: { total: string } };
+    const order1 = (await res1.json()) as { data: { id: number; total: string } };
     expect(order1.data.total).toBe("203.99");
 
-    // Simulate dispatching the order by setting dispatchedAt to now
-    const orderId = (order1.data as any).id;
-    const order = db.orders.find((o) => o.id === orderId);
-    if (order) {
-      order.dispatchedAt = new Date();
-    }
+    dispatchOrder(order1.data.id, new Date());
 
     const res2 = await post(
       "/orders",
@@ -99,7 +94,7 @@ describe("API", () => {
     );
     expect(res2.status).toBe(201);
     const order2 = (await res2.json()) as { data: { total: string } };
-    expect(order2.data.total).toBe("163.99"); // Lock price
+    expect(order2.data.total).toBe("163.99");
   });
 
   it("charges the standard price for a returning customer after the lock period", async () => {
@@ -109,15 +104,10 @@ describe("API", () => {
       { "x-user-id": "u_bob" },
     );
     expect(res1.status).toBe(201);
-    const order1 = (await res1.json()) as { data: { total: string } };
+    const order1 = (await res1.json()) as { data: { id: number; total: string } };
     expect(order1.data.total).toBe("153.99");
 
-    // Simulate dispatching the order by setting dispatchedAt to 26 days ago
-    const orderId = (order1.data as any).id;
-    const order = db.orders.find((o) => o.id === orderId);
-    if (order) {
-      order.dispatchedAt = new Date(Date.now() - 26 * 24 * 60 * 60 * 1000);
-    }
+    dispatchOrder(order1.data.id, new Date(Date.now() - 26 * 24 * 60 * 60 * 1000));
 
     const res2 = await post(
       "/orders",
@@ -126,56 +116,36 @@ describe("API", () => {
     );
     expect(res2.status).toBe(201);
     const order2 = (await res2.json()) as { data: { total: string } };
-    expect(order2.data.total).toBe("153.99"); // Standard price
+    expect(order2.data.total).toBe("153.99");
   });
 
-  it("uses most recent single-pen dispatch for price lock", async () => {
-    const res1 = await post(
+  it("uses the latest single-pen dispatch even when it belongs to the middle order", async () => {
+    const first = await createOrder("u_bob");
+    const second = await createOrder("u_bob");
+    const third = await createOrder("u_bob");
+
+    const day = 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    dispatchOrder(first, new Date(now - 27 * day));
+    dispatchOrder(third, new Date(now - 26 * day));
+    dispatchOrder(second, new Date(now - 24 * day));
+
+    const res = await post(
       "/orders",
       { lines: [{ productId: 1, quantity: 1 }] },
       { "x-user-id": "u_bob" },
     );
-    expect(res1.status).toBe(201);
-    const order1 = (await res1.json()) as { data: { total: string } };
-    expect(order1.data.total).toBe("153.99");
-
-    // Simulate dispatching the order by setting dispatchedAt to 26 days ago
-    const orderId1 = (order1.data as any).id;
-    const order1Obj = db.orders.find((o) => o.id === orderId1);
-    if (order1Obj) {
-      order1Obj.dispatchedAt = new Date(Date.now() - 26 * 24 * 60 * 60 * 1000);
-    }
-
-    // Simulate a second order by setting dispatchedAt to 24 days ago
-    const res2 = await post(
-      "/orders",
-      { lines: [{ productId: 1, quantity: 1 }] },
-      { "x-user-id": "u_bob" },
-    );
-    expect(res2.status).toBe(201);
-    const order2 = (await res2.json()) as { data: { total: string } };
-    expect(order2.data.total).toBe("153.99"); // Lock price
-
-    const orderId2 = (order2.data as any).id;
-    const order2Obj = db.orders.find((o) => o.id === orderId2);
-    if (order2Obj) {
-      order2Obj.dispatchedAt = new Date(Date.now() - 24 * 24 * 60 * 60 * 1000); // Dispatched 25 days ago
-    }
-
-    // Place a third order and check that it gets the lock price
-    const res3 = await post(
-      "/orders",
-      { lines: [{ productId: 1, quantity: 1 }] },
-      { "x-user-id": "u_bob" },
-    );
-    expect(res3.status).toBe(201);
-    const order3 = (await res3.json()) as { data: { total: string } };
-    expect(order3.data.total).toBe("113.99"); // Lock price
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ data: { total: "113.99" } });
   });
-
-
-
 });
+
+function dispatchOrder(id: number, dispatchedAt: Date) {
+  const order = db.orders.find((o) => o.id === id);
+  if (!order) throw new Error(`Missing order ${id}`);
+  order.status = "dispatched";
+  order.dispatchedAt = dispatchedAt;
+}
 
 async function createOrder(userId: string) {
   const res = await post(
