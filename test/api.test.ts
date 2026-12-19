@@ -188,6 +188,27 @@ describe("Payment webhooks", () => {
     return order;
   }
 
+  it.each(["u_alice", "u_bob"])(
+    "rejects reuse of a payment ID on another order for %s",
+    async (userId) => {
+      const original = await paidOrder();
+      const orderId = await createOrder(userId);
+      const res = await post(
+        "/webhooks/payment",
+        { orderId, paymentId: "pay_1", status: "paid" },
+        { "x-webhook-secret": WEBHOOK_SECRET },
+      );
+
+      expect(res.status).toBe(400);
+      expect(original).toMatchObject({ status: "paid", paymentId: "pay_1" });
+      expect(db.orders.find((o) => o.id === orderId)).toMatchObject({
+        status: "pending",
+        paymentId: null,
+      });
+      expect(db.users.find((u) => u.id === "u_alice")?.credit).toBe("0.00");
+    },
+  );
+
   it("preserves the original payment ID on duplicate payment", async () => {
     const order = await paidOrder();
     await sendPayment(order.id, "pay_1");

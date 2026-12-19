@@ -130,6 +130,10 @@ app.post("/webhooks/payment", async (c) => {
       );
     }
 
+    if (db.orders.some((o) => o.paymentId === parsed.data.paymentId)) {
+      return c.json({ error: "Payment ID already used by another order" }, 400);
+    }
+
     // Check before recording this payment. Dispatched orders still count.
     const isFirstPayment = !db.orders.some(
       (o) => o.userId === order.userId && o.paymentId !== null,
