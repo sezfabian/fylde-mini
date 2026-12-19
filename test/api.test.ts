@@ -122,7 +122,7 @@ describe("API", () => {
     const res2 = await post(
       "/orders",
       { lines: [{ productId: 1, quantity: 1 }] },
-      { "x-user-id": "u_alice" },
+      { "x-user-id": "u_bob" },
     );
     expect(res2.status).toBe(201);
     const order2 = (await res2.json()) as { data: { total: string } };
