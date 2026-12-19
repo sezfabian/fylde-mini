@@ -296,3 +296,48 @@ describe("Referral rewards", () => {
     }
   });
 });
+
+describe("GET /orders/:id", () => {
+  function getOrder(id: number, userId?: string) {
+    return app.request(`/orders/${id}`, {
+      headers: userId ? { "x-user-id": userId } : {},
+    });
+  }
+
+  it("allows a customer to retrieve their own order", async () => {
+    const id = await createOrder("u_alice");
+    const res = await getOrder(id, "u_alice");
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ data: { id, userId: "u_alice" } });
+  });
+
+  it("prevents access to another customer's order", async () => {
+    const id = await createOrder("u_alice");
+    const res = await getOrder(id, "u_bob");
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "Not found" });
+  });
+
+  it("rejects unauthenticated requests", async () => {
+    const id = await createOrder("u_alice");
+    const res = await getOrder(id);
+
+    expect(res.status).toBe(401);
+  });
+
+  it("rejects unknown users", async () => {
+    const id = await createOrder("u_alice");
+    const res = await getOrder(id, "u_unknown");
+
+    expect(res.status).toBe(401);
+  });
+
+  it("returns 404 for a non-existent order", async () => {
+    const res = await getOrder(999, "u_alice");
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "Not found" });
+  });
+});
