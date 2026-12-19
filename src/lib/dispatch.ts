@@ -1,6 +1,13 @@
+const londonTime = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/London",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  hourCycle: "h23",
+});
+
 /**
- * PART 2 - implement this.
- *
  * Return the UK calendar date ("YYYY-MM-DD") on which an order that our
  * prescriber approved at `approvedAt` will be dispatched by the pharmacy.
  *
@@ -19,7 +26,21 @@ export function nextDispatchDate(
   approvedAt: Date,
   closures: string[] = [],
 ): string {
-  void approvedAt;
-  void closures;
-  throw new Error("Not implemented");
+  const { year, month, day, hour } = Object.fromEntries(
+    londonTime.formatToParts(approvedAt).map(({ type, value }) => [type, value]),
+  );
+
+  // Use UTC midnight to advance UK calendar dates without DST or server offsets.
+  const candidate = new Date(`${year}-${month}-${day}T00:00:00Z`);
+  if (Number(hour) >= 12) {
+    candidate.setUTCDate(candidate.getUTCDate() + 1);
+  }
+
+  const closed = new Set(closures);
+  while (true) {
+    const weekday = candidate.getUTCDay();
+    const date = candidate.toISOString().slice(0, 10);
+    if (weekday >= 1 && weekday <= 5 && !closed.has(date)) return date;
+    candidate.setUTCDate(candidate.getUTCDate() + 1);
+  }
 }
