@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { app } from "../src/app";
+import { app, WEBHOOK_SECRET } from "../src/app";
 import { db, resetDb } from "../src/db";
 
 beforeEach(() => resetDb());
@@ -10,6 +10,7 @@ const post = (path: string, body: unknown, headers: Record<string, string> = {})
     headers: { "content-type": "application/json", ...headers },
     body: JSON.stringify(body),
   });
+
 
 describe("API", () => {
   it("lists products", async () => {
@@ -170,5 +171,81 @@ describe("API", () => {
     expect(res3.status).toBe(201);
     const order3 = (await res3.json()) as { data: { total: string } };
     expect(order3.data.total).toBe("113.99"); // Lock price
+  });
+
+
+
+});
+
+describe("Referral rewards", () => {
+  const aliceCredit = () => db.users.find((u) => u.id === "u_alice")?.credit;
+
+  async function createOrder(userId: string) {
+    const res = await post(
+      "/orders",
+      { lines: [{ productId: 1, quantity: 1 }] },
+      { "x-user-id": userId },
+    );
+    expect(res.status).toBe(201);
+    const { data } = (await res.json()) as { data: { id: number } };
+    return data.id;
+  }
+
+  async function sendPayment(
+    orderId: number,
+    paymentId: string,
+    status: "paid" | "failed" = "paid",
+  ) {
+    const res = await post(
+      "/webhooks/payment",
+      { orderId, paymentId, status },
+      { "x-webhook-secret": WEBHOOK_SECRET },
+    );
+    expect(res.status).toBe(200);
+  }
+
+  it("awards £5 when the referred customer's first order is paid", async () => {
+    const orderId = await createOrder("u_bob");
+    expect(aliceCredit()).toBe("0.00");
+
+    await sendPayment(orderId, "pay_1");
+    expect(aliceCredit()).toBe("5.00");
+  });
+
+  it("does not award credit for a failed payment", async () => {
+    const orderId = await createOrder("u_bob");
+    await sendPayment(orderId, "pay_1", "failed");
+    expect(aliceCredit()).toBe("0.00");
+  });
+
+  it("awards credit only once for duplicate payment webhooks", async () => {
+    const orderId = await createOrder("u_bob");
+    await sendPayment(orderId, "pay_1");
+    await sendPayment(orderId, "pay_1");
+    expect(aliceCredit()).toBe("5.00");
+  });
+
+  it("does not award additional credit for subsequent orders", async () => {
+    await sendPayment(await createOrder("u_bob"), "pay_1");
+    await sendPayment(await createOrder("u_bob"), "pay_2");
+    expect(aliceCredit()).toBe("5.00");
+  });
+
+  it("awards credit immediately and only once when the second order is paid first", async () => {
+    const first = await createOrder("u_bob");
+    const second = await createOrder("u_bob");
+
+    await sendPayment(second, "pay_2");
+    expect(aliceCredit()).toBe("5.00");
+
+    await sendPayment(first, "pay_1");
+    expect(aliceCredit()).toBe("5.00");
+  });
+
+  it("does not award credit for a customer without a referrer", async () => {
+    await sendPayment(await createOrder("u_alice"), "pay_1");
+    for (const user of db.users) {
+      expect(user.credit).toBe("0.00");
+    }
   });
 });
