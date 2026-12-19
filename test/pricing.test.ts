@@ -44,4 +44,19 @@ describe("computeTotals", () => {
     expect(t.vat).toBe("2.00");
     expect(t.total).toBe("16.99");
   });
+
+  it("works out the VAT included in multiple items with different rates", () => {
+    const t = computeTotals(
+      [
+        { productId: 1, quantity: 1, unitPrice: "109.00" },
+        { productId: 3, quantity: 2, unitPrice: "12.00" },
+      ],
+      db.products,
+      "4.99",
+    );
+    expect(t.vat).toBe("4.00");
+    expect(t.total).toBe("137.99");
+  });
+
+  
 });
