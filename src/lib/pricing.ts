@@ -1,3 +1,4 @@
+import Decimal from "decimal.js";
 import type { Money, Order, OrderLine, Product } from "../types";
 
 /** A single pen keeps the lower price if it's reordered within this many days. */
@@ -64,19 +65,20 @@ export function computeTotals(
   products: Product[],
   delivery: Money,
 ): Totals {
-  let subtotal = 0;
-  let vat = 0;
+  let subtotal = Decimal(0);
+  let vat = Decimal(0);
   for (const line of lines) {
     const product = products.find((p) => p.id === line.productId);
     if (!product) throw new Error(`Unknown product ${line.productId}`);
-    const lineTotal = Number(line.unitPrice) * line.quantity;
-    subtotal += lineTotal;
-    vat += (lineTotal * product.vatRate) / 100;
+    const lineTotal = Decimal(line.unitPrice).times(line.quantity);
+    subtotal= subtotal.plus(lineTotal);
+    vat = vat.plus((lineTotal.times(Decimal(product.vatRate))).div(100 + product.vatRate));
   }
-  const total = subtotal + delivery;
+  const total = subtotal.plus(Decimal(delivery));
   return {
     subtotal: subtotal.toFixed(2),
     vat: vat.toFixed(2),
+
     delivery,
     total: String(total),
   };
