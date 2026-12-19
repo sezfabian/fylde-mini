@@ -45,7 +45,7 @@ const createOrderSchema = z.object({
     .array(
       z.object({
         productId: z.number(),
-        quantity: z.number(),
+        quantity: z.number().int().min(1),
       }),
     )
     .min(1),
